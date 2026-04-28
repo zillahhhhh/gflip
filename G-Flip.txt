@@ -1,0 +1,1222 @@
+import pygame
+import sys
+import math
+import random
+
+pygame.init()
+pygame.mixer.init()
+
+# ── Music ─────────────────────────────────────────────────────────────────────
+try:
+    pygame.mixer.music.load("gflp.mp3")
+    pygame.mixer.music.set_volume(0.55)
+    pygame.mixer.music.play(-1)   # -1 = loop forever
+except Exception as e:
+    print(f"[Music] Could not load gflp.mp3: {e}")
+
+SCREEN_W, SCREEN_H = 800, 600
+screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+pygame.display.set_caption("G FLIP")
+clock = pygame.time.Clock()
+FPS = 60
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  PALETTE
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+BLACK       = (  0,   0,   0)
+DARK_BG     = (  8,   6,  20)
+NEON_PINK   = (255,   0, 180)
+NEON_CYAN   = (  0, 230, 255)
+NEON_YELLOW = (255, 220,   0)
+NEON_GREEN  = ( 50, 255, 100)
+NEON_PURPLE = (160,   0, 255)
+NEON_ORANGE = (255, 140,   0)
+WHITE       = (255, 255, 255)
+DIM_WHITE   = (180, 180, 200)
+
+# Platform brick colours
+BRICK_DARK   = ( 18,  12,  38)
+BRICK_MID    = ( 38,  24,  68)
+BRICK_LIGHT  = ( 68,  44, 108)
+BRICK_MORTAR = ( 10,   8,  22)
+CEIL_DARK    = ( 12,  28,  48)
+CEIL_MID     = ( 24,  54,  88)
+CEIL_LIGHT   = ( 40,  88, 128)
+CEIL_MORTAR  = (  8,  16,  28)
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  FONTS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+def pf(size, bold=True):
+    for name in ("Courier New", "Lucida Console", "Consolas"):
+        try:
+            return pygame.font.SysFont(name, size, bold=bold)
+        except Exception:
+            pass
+    return pygame.font.Font(None, size)
+
+f_title = pf(96)
+f_sub   = pf(22)
+f_body  = pf(24)
+f_small = pf(18)
+f_tiny  = pf(14)
+f_hud   = pf(20)
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  BACKGROUND
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+try:
+    bg_raw = pygame.image.load("Starting-bg.jpg").convert()
+    bg_raw = pygame.transform.scale(bg_raw, (SCREEN_W, SCREEN_H))
+    HAS_BG = True
+except Exception:
+    HAS_BG = False
+
+if HAS_BG:
+    bg_dark = bg_raw.copy()
+    dark_overlay = pygame.Surface((SCREEN_W, SCREEN_H))
+    dark_overlay.fill((0, 0, 0))
+    dark_overlay.set_alpha(130)
+    bg_dark.blit(dark_overlay, (0, 0))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  HELPERS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+def lerp_color(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+def draw_text_cx(surface, text, font, color, cy):
+    img = font.render(text, True, color)
+    surface.blit(img, (SCREEN_W // 2 - img.get_width() // 2, cy))
+
+def draw_panel(surface, x, y, w, h, alpha=185, border1=NEON_PINK, border2=NEON_CYAN):
+    p = pygame.Surface((w, h), pygame.SRCALPHA)
+    p.fill((0, 0, 0, alpha))
+    surface.blit(p, (x, y))
+    pygame.draw.rect(surface, border1, (x,   y,   w,   h  ), 3)
+    pygame.draw.rect(surface, border2, (x+3, y+3, w-6, h-6), 1)
+
+def draw_glow_circle(surface, cx, cy, r, color, max_alpha=160):
+    for radius in range(r + 8, 0, -1):
+        a = int(max_alpha * (radius / (r + 8)))
+        s = pygame.Surface((radius*2, radius*2), pygame.SRCALPHA)
+        pygame.draw.circle(s, (*color, a), (radius, radius), radius)
+        surface.blit(s, (cx - radius, cy - radius))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  FORMAL BRICK PLATFORM DRAWING
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+BRICK_W = 48
+BRICK_H = 16
+
+def draw_formal_platform(surface, rect_x, rect_y, rect_w, rect_h,
+                          dark, mid, light, mortar, edge_color,
+                          scroll_offset=0, flip=False):
+    pygame.draw.rect(surface, dark, (rect_x, rect_y, rect_w, rect_h))
+    num_rows = rect_h // BRICK_H + 1
+    for row in range(num_rows):
+        by = rect_y + row * BRICK_H
+        if by + BRICK_H < rect_y or by > rect_y + rect_h:
+            continue
+        row_offset = (BRICK_W // 2) if row % 2 == 0 else 0
+        offset = int(scroll_offset) % BRICK_W
+        bx = rect_x - offset - row_offset
+        while bx < rect_x + rect_w:
+            clipped_x = max(bx, rect_x)
+            clipped_w = min(bx + BRICK_W - 1, rect_x + rect_w) - clipped_x
+            clipped_y = max(by, rect_y)
+            clipped_h = min(by + BRICK_H - 1, rect_y + rect_h) - clipped_y
+            if clipped_w > 0 and clipped_h > 0:
+                shade = 0.08 * ((bx // BRICK_W + row) % 3)
+                col   = lerp_color(dark, mid, shade + 0.25)
+                pygame.draw.rect(surface, col,
+                                 (clipped_x, clipped_y, clipped_w, clipped_h))
+                pygame.draw.line(surface, light,
+                                 (clipped_x, clipped_y),
+                                 (clipped_x + clipped_w - 1, clipped_y))
+                pygame.draw.line(surface, light,
+                                 (clipped_x, clipped_y),
+                                 (clipped_x, clipped_y + clipped_h - 1))
+                pygame.draw.line(surface, mortar,
+                                 (clipped_x, clipped_y + clipped_h),
+                                 (clipped_x + clipped_w, clipped_y + clipped_h))
+                pygame.draw.line(surface, mortar,
+                                 (clipped_x + clipped_w, clipped_y),
+                                 (clipped_x + clipped_w, clipped_y + clipped_h))
+            bx += BRICK_W
+    glow_h = 4
+    glow_y = rect_y if flip else rect_y + rect_h - glow_h
+    glow_s = pygame.Surface((rect_w, glow_h), pygame.SRCALPHA)
+    glow_s.fill((*edge_color, 180))
+    surface.blit(glow_s, (rect_x, glow_y))
+    outer_s = pygame.Surface((rect_w, 8), pygame.SRCALPHA)
+    outer_s.fill((*edge_color, 60))
+    outer_y  = (rect_y + rect_h) if not flip else rect_y - 8
+    surface.blit(outer_s, (rect_x, outer_y))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  ASTRONAUT SPRITE SHEET
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SPRITE_W, SPRITE_H = 80, 100
+ANIM_ROWS  = {"idle_ground":0, "idle_ceiling":1, "run_ground":2, "run_ceiling":3, "jump_flip":4}
+ANIM_COUNT = {"idle_ground":4, "idle_ceiling":4, "run_ground":6, "run_ceiling":6, "jump_flip":5}
+ANIM_FPS   = {"idle_ground":6, "idle_ceiling":6, "run_ground":10, "run_ceiling":10, "jump_flip":12}
+
+try:
+    _raw_sheet = pygame.image.load("astronaut_sheet.png").convert_alpha()
+    HAS_SPRITES = True
+except Exception as e:
+    print(f"[Sprites] Could not load astronaut_sheet.png: {e}")
+    HAS_SPRITES = False
+
+def get_sprite_frame(anim_name, frame_index):
+    if not HAS_SPRITES:
+        return None
+    row   = ANIM_ROWS[anim_name]
+    count = ANIM_COUNT[anim_name]
+    col   = frame_index % count
+    rect  = pygame.Rect(col * SPRITE_W, row * SPRITE_H, SPRITE_W, SPRITE_H)
+    return _raw_sheet.subsurface(rect)
+
+CHAR_RENDER_W = SPRITE_W
+CHAR_RENDER_H = SPRITE_H
+
+CHAR_PIXELS = [
+    "0000011110000000","0000111111000000","0001111111100000",
+    "0001122211100000","0001111111100000","0000111111000000",
+    "0000011110000000","0001111111100000","0001122211100000",
+    "0001111111100000","0001111111100000","0001111111100000",
+    "0000011110000000","0000111001110000","0000111001110000",
+    "0000110000110000","0000110000110000","0000110000110000",
+    "0000110000110000","0001110000111000",
+]
+CHAR_PAL_NORMAL = {"1": NEON_CYAN, "2": WHITE, "3": (0,100,140)}
+CHAR_PAL_FLIP   = {"1": NEON_PINK, "2": WHITE, "3": (120,0,80)}
+
+def draw_pixel_char(surface, ox, oy, scale=3, flipped=False):
+    palette = CHAR_PAL_FLIP if flipped else CHAR_PAL_NORMAL
+    rows    = list(reversed(CHAR_PIXELS)) if flipped else CHAR_PIXELS
+    for row_i, row in enumerate(rows):
+        for col_i, cell in enumerate(row):
+            if cell == "0": continue
+            col = palette.get(cell, NEON_CYAN)
+            pygame.draw.rect(surface, col,
+                             (ox + col_i*scale, oy + row_i*scale, scale, scale))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  SPIKE
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SPIKE_W, SPIKE_H = 20, 18
+
+def draw_spike(surface, x, y, color, point_up=True):
+    if point_up:
+        pts = [(x, y+SPIKE_H), (x+SPIKE_W//2, y), (x+SPIKE_W, y+SPIKE_H)]
+    else:
+        pts = [(x, y), (x+SPIKE_W//2, y+SPIKE_H), (x+SPIKE_W, y)]
+    pygame.draw.polygon(surface, color, pts)
+    sx = x + SPIKE_W//2 - 1
+    sy = y + 2 if point_up else y + SPIKE_H - 4
+    pygame.draw.rect(surface, lerp_color(color, WHITE, 0.6), (sx, sy, 2, 2))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  SCANLINE OVERLAY
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+scanline_surf = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+for _sy in range(0, SCREEN_H, 3):
+    scanline_surf.fill((0, 0, 0, 38), (0, _sy, SCREEN_W, 1))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  ROCK  (slow floating asteroid obstacle)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ROCK_SPEED   = 1.1          # drifts left much slower than world scroll (3.4)
+ROCK_MIN_GAP = 320          # minimum pixels between consecutive rocks
+
+# Three distinct asteroid silhouettes
+_ROCK_SHAPES = [
+    # chunky asteroid
+    [(-18,-8),(-10,-18),(4,-20),(16,-10),(20,2),(14,14),(0,18),(-14,12),(-20,2)],
+    # jagged shard
+    [(-14,-18),(0,-22),(18,-10),(22,4),(10,20),(-4,16),(-20,8),(-22,-6)],
+    # round boulder
+    [(-12,-20),(4,-22),(18,-12),(22,2),(16,16),(2,22),(-14,16),(-22,4),(-20,-10)],
+]
+_ROCK_SIZES = [22, 28, 34, 20, 26]
+
+
+class Rock:
+    """A slow-drifting asteroid that floats through the mid-air corridor."""
+
+    def __init__(self, x):
+        self.x         = float(x)
+        # Spawn anywhere in the playable corridor, with a safe margin
+        self.y         = float(random.randint(PLAY_TOP + 44, PLAY_BOT - 44))
+        self.rot       = random.uniform(0, 360)
+        self.rot_spd   = random.uniform(-0.55, 0.55)
+        self.shape     = random.choice(_ROCK_SHAPES)
+        self.size      = random.choice(_ROCK_SIZES)
+        self.wobble_ph = random.uniform(0, math.pi * 2)
+        self.base_col  = random.choice([
+            (110, 90, 160), (90, 110, 140), (130, 100, 170), (80, 80, 120)
+        ])
+        self.edge_col  = lerp_color(self.base_col, (210, 195, 255), 0.55)
+        self.shadow_col = lerp_color(self.base_col, (8, 6, 20), 0.55)
+
+    def update(self):
+        self.x    -= ROCK_SPEED
+        self.rot   = (self.rot + self.rot_spd) % 360
+        # gentle vertical sine wobble
+        self.y    += math.sin(pygame.time.get_ticks() * 0.0009 + self.wobble_ph) * 0.22
+
+    def rect(self):
+        r = self.size - 6
+        return pygame.Rect(int(self.x) - r, int(self.y) - r, r * 2, r * 2)
+
+    def _rotated_pts(self):
+        rad = math.radians(self.rot)
+        cos_r, sin_r = math.cos(rad), math.sin(rad)
+        pts = []
+        for (ox, oy) in self.shape:
+            sx = ox * self.size / 22
+            sy = oy * self.size / 22
+            pts.append((int(self.x + sx * cos_r - sy * sin_r),
+                        int(self.y + sx * sin_r + sy * cos_r)))
+        return pts
+
+    def draw(self, surface):
+        pts = self._rotated_pts()
+
+        # Soft outer glow
+        gs = self.size + 10
+        glow = pygame.Surface((gs * 2, gs * 2), pygame.SRCALPHA)
+        pygame.draw.circle(glow, (*self.base_col, 28), (gs, gs), gs)
+        surface.blit(glow, (int(self.x) - gs, int(self.y) - gs))
+
+        # Body fill
+        pygame.draw.polygon(surface, self.base_col, pts)
+
+        # Highlight on first ~half of verts (lit top-left face)
+        mid = len(pts) // 2
+        hi_col = lerp_color(self.base_col, (230, 220, 255), 0.50)
+        if len(pts[:mid]) >= 3:
+            pygame.draw.polygon(surface, hi_col, pts[:mid])
+
+        # Shadow on last ~half (dark bottom-right face)
+        if len(pts[mid:]) >= 3:
+            pygame.draw.polygon(surface, self.shadow_col, pts[mid:])
+
+        # Crisp neon edge
+        pygame.draw.polygon(surface, self.edge_col, pts, 2)
+
+        # Crater dots scattered across the face
+        for i in range(0, len(pts), 2):
+            cx = (pts[i][0] + int(self.x)) // 2
+            cy = (pts[i][1] + int(self.y)) // 2
+            pygame.draw.circle(surface,
+                               lerp_color(self.base_col, (0, 0, 0), 0.45),
+                               (cx, cy), 2)
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  START SCREEN ASSETS
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+class ScrollLayer:
+    def __init__(self, count, speed, color, size_range):
+        self.speed = speed
+        self.items = [{"x": random.randint(0, SCREEN_W),
+                       "y": random.randint(80, SCREEN_H-80),
+                       "s": random.randint(*size_range),
+                       "a": random.randint(60, 180),
+                       "c": color} for _ in range(count)]
+    def update(self):
+        for item in self.items:
+            item["x"] -= self.speed
+            if item["x"] < -10:
+                item["x"] = SCREEN_W + 10
+                item["y"] = random.randint(80, SCREEN_H-80)
+    def draw(self, surface):
+        for item in self.items:
+            s = pygame.Surface((item["s"], item["s"]), pygame.SRCALPHA)
+            s.fill((*item["c"], item["a"]))
+            surface.blit(s, (item["x"], item["y"]))
+
+menu_layers = [ScrollLayer(40, 0.4, NEON_CYAN,   (1,2)),
+               ScrollLayer(25, 0.8, NEON_PINK,   (2,3)),
+               ScrollLayer(15, 1.5, NEON_YELLOW, (1,2))]
+
+class MenuOrb:
+    def __init__(self):
+        self.x     = random.randint(60, SCREEN_W-60)
+        self.y     = random.randint(110, SCREEN_H-110)
+        self.r     = random.randint(3,7)
+        self.color = random.choice([NEON_PINK, NEON_CYAN, NEON_YELLOW, NEON_PURPLE])
+        self.phase = random.uniform(0, math.pi*2)
+        self.speed = random.uniform(0.02, 0.05)
+    def draw(self, surface, tick):
+        dy = int(math.sin(tick*self.speed+self.phase)*12)
+        draw_glow_circle(surface, self.x, self.y+dy, self.r, self.color, 140)
+
+menu_orbs = [MenuOrb() for _ in range(18)]
+
+MENU_PLATFORM_H = 22
+MENU_GROUND_Y   = SCREEN_H - 80
+MENU_CEILING_Y  = 75
+SPIKE_COLORS    = [NEON_CYAN, NEON_PINK, NEON_CYAN, NEON_YELLOW,
+                   NEON_PINK, NEON_CYAN, NEON_PINK, NEON_YELLOW]
+
+def draw_menu_platform(surface, y, color, tick):
+    is_ceil = (y == MENU_CEILING_Y)
+    if is_ceil:
+        draw_formal_platform(surface, 0, y, SCREEN_W, MENU_PLATFORM_H,
+                             CEIL_DARK, CEIL_MID, CEIL_LIGHT, CEIL_MORTAR,
+                             NEON_PURPLE, scroll_offset=tick*0.8, flip=True)
+    else:
+        draw_formal_platform(surface, 0, y, SCREEN_W, MENU_PLATFORM_H,
+                             BRICK_DARK, BRICK_MID, BRICK_LIGHT, BRICK_MORTAR,
+                             NEON_CYAN, scroll_offset=tick*0.8, flip=False)
+
+def draw_spike_row(surface, y, point_up, tick):
+    offset = int(tick*0.8) % SPIKE_W
+    x, i = -offset, 0
+    while x < SCREEN_W + SPIKE_W:
+        c = SPIKE_COLORS[i % len(SPIKE_COLORS)]
+        draw_spike(surface, x, y, c, point_up)
+        if (tick//20) % len(SPIKE_COLORS) == i % len(SPIKE_COLORS):
+            draw_spike(surface, x, y, WHITE, point_up)
+        x += SPIKE_W; i += 1
+
+def draw_corner_deco(surface, tick):
+    pulse = int(180+75*math.sin(tick*0.06))
+    size  = 30
+    for cx, cy in [(5,5),(SCREEN_W-35,5),(5,SCREEN_H-35),(SCREEN_W-35,SCREEN_H-35)]:
+        s = pygame.Surface((size, size), pygame.SRCALPHA)
+        col = (*NEON_PINK, pulse)
+        pygame.draw.rect(s, col, (0, 0, size, 3))
+        pygame.draw.rect(s, col, (0, 0, 3, size))
+        pygame.draw.rect(s, col, (0, size-3, size, 3))
+        pygame.draw.rect(s, col, (size-3, 0, 3, size))
+        surface.blit(s, (cx, cy))
+
+def draw_menu_title(surface, tick):
+    t  = (math.sin(tick*0.04)+1)/2
+    c1 = lerp_color(NEON_PINK,  (255,100,255), t)
+    c2 = lerp_color(NEON_CYAN,  (100,255,255), t)
+    for r, a in [(14,15),(9,35),(5,60)]:
+        gi = f_title.render("G  FLIP", True, c1)
+        for dx in [-r,0,r]:
+            for dy in [-r,0,r]:
+                gs = pygame.Surface(gi.get_size(), pygame.SRCALPHA)
+                gs.blit(gi,(0,0)); gs.set_alpha(a)
+                surface.blit(gs, (SCREEN_W//2-gs.get_width()//2+dx, 145+dy))
+    sh = f_title.render("G  FLIP", True, BLACK)
+    sh.set_alpha(80)
+    surface.blit(sh, (SCREEN_W//2-sh.get_width()//2+5, 150))
+    letters = "G  FLIP"
+    total   = f_title.size(letters)[0]
+    cx      = SCREEN_W//2 - total//2
+    for idx, ch in enumerate(letters):
+        lw, _ = f_title.size(ch)
+        col   = c1 if idx%2==0 else c2
+        img   = f_title.render(ch, True, col)
+        bob   = int(math.sin(tick*0.05+idx*0.6)*4) if ch!=" " else 0
+        surface.blit(img, (cx, 145+bob)); cx += lw
+    sub_c = lerp_color(NEON_CYAN, NEON_YELLOW, (math.sin(tick*0.03+1)+1)/2)
+    draw_text_cx(surface, "─── A GRAVITY FLIP ADVENTURE ───", f_sub, sub_c, 258)
+
+class MenuChar:
+    def __init__(self, x, y, flipped=False):
+        self.x, self.y, self.flipped = x, y, flipped
+        self.dir = -1 if flipped else 1
+    def update(self):
+        self.x += 1.2*self.dir
+        if self.x > SCREEN_W-100: self.dir = -1
+        if self.x < 60:           self.dir =  1
+    def draw(self, surface, tick):
+        bob = int(math.sin(tick*0.15)*4)*(-1 if self.flipped else 1)
+        bx  = int(self.x)
+        if HAS_SPRITES:
+            anim = "run_ceiling" if self.flipped else "run_ground"
+            frame_idx = (tick // 6) % ANIM_COUNT[anim]
+            sprite = get_sprite_frame(anim, frame_idx)
+            if sprite:
+                surface.blit(sprite, (bx, int(self.y)+bob))
+        else:
+            draw_pixel_char(surface, bx, int(self.y)+bob, scale=3, flipped=self.flipped)
+
+menu_char_ground  = MenuChar(200, MENU_GROUND_Y-60)
+menu_char_ceiling = MenuChar(550, MENU_CEILING_Y+MENU_PLATFORM_H, flipped=True)
+
+def draw_neon_lines(surface, tick):
+    for i in range(3):
+        y = (tick*(1+i*0.4)*2+i*200) % SCREEN_H
+        ls = pygame.Surface((SCREEN_W,2), pygame.SRCALPHA)
+        ls.fill((*NEON_CYAN, 55))
+        surface.blit(ls, (0,int(y)))
+
+def draw_lightning(surface, tick):
+    if (tick//8)%3!=0: return
+    seg_y=[160,170,180,165,175]; seg_xl=[90,95,88,92,85]; seg_xr=[710,705,712,708,715]
+    for i in range(len(seg_y)-1):
+        s = pygame.Surface((SCREEN_W,SCREEN_H), pygame.SRCALPHA)
+        a = random.randint(80,180)
+        pygame.draw.line(s,(*NEON_YELLOW,a),(seg_xl[i],seg_y[i]),(seg_xl[i+1],seg_y[i+1]),2)
+        pygame.draw.line(s,(*NEON_YELLOW,a),(seg_xr[i],seg_y[i]),(seg_xr[i+1],seg_y[i+1]),2)
+        surface.blit(s,(0,0))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  GUIDE SCREEN
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+GUIDE_SECTIONS = [
+    {"title":"  GRAVITY FLIP","icon":"↕","color":NEON_CYAN,
+     "lines":["Hold or tap SPACE to switch","between ground and ceiling."]},
+    {"title":"  OBSTACLES",   "icon":"▲","color":NEON_PINK,
+     "lines":["Dodge spikes, rocks,","and deadly gaps."]},
+    {"title":"  TIMING",      "icon":"◆","color":NEON_YELLOW,
+     "lines":["Flip at the right moment.","One mistake = game over."]},
+    {"title":"  DIFFICULTY",  "icon":"▶▶","color":NEON_GREEN,
+     "lines":["Speed increases every 300pts.","How far can you survive?"]},
+]
+CONTROLS = [("SPACE","Hold or tap to Flip",NEON_CYAN),
+            ("ENTER","Start / Confirm",NEON_YELLOW),
+            ("ESC","Pause / Back",NEON_PINK)]
+
+def draw_guide(surface, tick):
+    if HAS_BG:
+        d = pygame.Surface((SCREEN_W,SCREEN_H), pygame.SRCALPHA)
+        d.fill((0,0,0,165)); surface.blit(d,(0,0))
+    draw_panel(surface,30,20,SCREEN_W-60,SCREEN_H-40,alpha=210)
+    bar = pygame.Surface((SCREEN_W-66,44), pygame.SRCALPHA)
+    bar.fill((*NEON_PINK,80)); surface.blit(bar,(33,22))
+    hc = lerp_color(NEON_PINK, NEON_CYAN, (math.sin(tick*0.05)+1)/2)
+    draw_text_cx(surface,"◈  HOW  TO  PLAY  ◈",f_body,hc,30)
+    cell_w, cell_h = (SCREEN_W-80)//2, 128
+    for i, sec in enumerate(GUIDE_SECTIONS):
+        cx = 40+(i%2)*(cell_w+8); cy = 78+(i//2)*(cell_h+8)
+        cs = pygame.Surface((cell_w,cell_h), pygame.SRCALPHA)
+        cs.fill((0,0,0,140)); surface.blit(cs,(cx,cy))
+        pygame.draw.rect(surface, sec["color"], (cx,cy,cell_w,cell_h), 2)
+        ib = pygame.Surface((34,34), pygame.SRCALPHA)
+        ib.fill((*sec["color"],80)); surface.blit(ib,(cx+6,cy+6))
+        surface.blit(f_body.render(sec["icon"],True,sec["color"]), (cx+8,cy+8))
+        surface.blit(f_small.render(sec["title"],True,sec["color"]), (cx+46,cy+10))
+        for li, line in enumerate(sec["lines"]):
+            surface.blit(f_tiny.render(line,True,DIM_WHITE), (cx+8,cy+50+li*22))
+    ctrl_y = 78+2*(cell_h+8)+4
+    draw_panel(surface,40,ctrl_y,SCREEN_W-80,66,alpha=150,border1=NEON_YELLOW,border2=NEON_CYAN)
+    kx = 55
+    for key,action,color in CONTROLS:
+        kb = pygame.Surface((80,26), pygame.SRCALPHA)
+        kb.fill((*color,90)); surface.blit(kb,(kx,ctrl_y+8))
+        pygame.draw.rect(surface,color,(kx,ctrl_y+8,80,26),2)
+        surface.blit(f_small.render(key,True,WHITE),(kx+4,ctrl_y+13))
+        surface.blit(f_tiny.render(action,True,DIM_WHITE),(kx+86,ctrl_y+15))
+        kx += 230
+    if (tick//30)%2==0:
+        fp = f_small.render("ENTER  →  Start Game      ESC  →  Back",True,NEON_YELLOW)
+        surface.blit(fp,(SCREEN_W//2-fp.get_width()//2,SCREEN_H-42))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  LEVEL 1  —  GAME LOGIC
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+GROUND_Y    = SCREEN_H - 70
+CEILING_Y   = 50
+PLATFORM_H  = 18
+PLAY_TOP    = CEILING_Y + PLATFORM_H
+PLAY_BOT    = GROUND_Y
+PLAY_MID    = (PLAY_TOP + PLAY_BOT) // 2
+
+GRAVITY     = 0.55
+FLIP_VEL    = -10.0
+PLAYER_W    = CHAR_RENDER_W
+PLAYER_H    = CHAR_RENDER_H
+
+FLIP_HOLD_INTERVAL = 14
+
+BASE_WORLD_SPEED = 3.4
+MAX_WORLD_SPEED  = 3.4
+
+def get_world_speed(score):
+    return BASE_WORLD_SPEED
+
+GEM_FIRST_WORLD_X = 4500
+GEM_RESPAWN_AHEAD = 1200
+
+LEVEL1_LENGTH  = 6000
+
+# ── Rock spawn schedule (world-x positions) ────────────────────────────────
+# Rocks start appearing after the player has scrolled a bit (world x > 600)
+# and are spread throughout the level at comfortable intervals.
+ROCK_SPAWN_WORLD_XS = [
+    700, 1050, 1400, 1750, 2100,
+    2500, 2850, 3200, 3600, 3950,
+    4300, 4700, 5100, 5500,
+]
+
+class Player:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.x        = 120
+        self.y        = float(PLAY_BOT - PLAYER_H)
+        self.vy       = 0.0
+        self.on_ground = True
+        self.flipped  = False
+        self.alive    = True
+        self.flip_cooldown   = 0
+        self.hold_flip_timer = 0
+        self.trail    = []
+        self.anim_tick   = 0
+        self.is_flipping = False
+        self.flip_anim_timer = 0
+
+    def flip(self):
+        if self.flip_cooldown > 0:
+            return
+        self.flipped  = not self.flipped
+        self.vy       = FLIP_VEL if self.flipped else -FLIP_VEL
+        self.flip_cooldown   = 12
+        self.hold_flip_timer = 0
+        self.is_flipping     = True
+        self.flip_anim_timer = 20
+
+    def update(self, space_held=False):
+        if not self.alive:
+            return
+
+        if self.flip_cooldown > 0:
+            self.flip_cooldown -= 1
+
+        if space_held:
+            self.hold_flip_timer += 1
+            if self.hold_flip_timer >= FLIP_HOLD_INTERVAL:
+                self.flip()
+        else:
+            self.hold_flip_timer = 0
+
+        grav_dir = -1 if self.flipped else 1
+        self.vy += GRAVITY * grav_dir
+        self.vy  = max(-14, min(14, self.vy))
+        self.y  += self.vy
+
+        if not self.flipped and self.y + PLAYER_H >= PLAY_BOT:
+            self.y  = float(PLAY_BOT - PLAYER_H)
+            self.vy = 0
+
+        if self.flipped and self.y <= PLAY_TOP:
+            self.y  = float(PLAY_TOP)
+            self.vy = 0
+
+        self.trail.insert(0, (int(self.x), int(self.y)))
+        if len(self.trail) > 6:
+            self.trail.pop()
+        self.anim_tick += 1
+        if self.flip_anim_timer > 0:
+            self.flip_anim_timer -= 1
+            self.is_flipping = self.flip_anim_timer > 0
+
+    def rect(self):
+        return pygame.Rect(int(self.x)+4, int(self.y)+4, PLAYER_W-8, PLAYER_H-8)
+
+    def _get_anim(self):
+        if self.is_flipping:
+            return "jump_flip"
+        if self.flipped:
+            return "run_ceiling"
+        return "run_ground"
+
+    def draw(self, surface):
+        col = NEON_PINK if self.flipped else NEON_CYAN
+        cx_off = PLAYER_W // 2
+        cy_off = PLAYER_H // 2
+        for i, (tx, ty) in enumerate(self.trail[1:]):
+            alpha = max(0, 60 - i * 18)
+            radius = max(2, 8 - i * 2)
+            gs = pygame.Surface((radius*2, radius*2), pygame.SRCALPHA)
+            pygame.draw.circle(gs, (*col, alpha), (radius, radius), radius)
+            surface.blit(gs, (tx + cx_off - radius, ty + cy_off - radius))
+
+        ox, oy = int(self.x), int(self.y)
+
+        if HAS_SPRITES:
+            anim  = self._get_anim()
+            fps   = ANIM_FPS[anim]
+            frame_idx = (self.anim_tick // max(1, 60 // fps)) % ANIM_COUNT[anim]
+            sprite = get_sprite_frame(anim, frame_idx)
+            if sprite:
+                surface.blit(sprite, (ox, oy))
+        else:
+            draw_pixel_char(surface, ox, oy, scale=3, flipped=self.flipped)
+
+class Gem:
+    def __init__(self, world_x, y):
+        self.world_x   = world_x
+        self.x         = 0
+        self.y         = y
+        self.collected = False
+        self.anim      = 0
+
+    def update(self):
+        self.anim += 1
+
+    def rect(self):
+        return pygame.Rect(self.x - 14, self.y - 14, 28, 28)
+
+    def draw(self, surface, tick):
+        if self.collected:
+            return
+        spin  = math.sin(tick * 0.08)
+        w     = max(4, int(28 * abs(spin)))
+        pulse = (math.sin(tick * 0.1) + 1) / 2
+        color = lerp_color(NEON_YELLOW, NEON_CYAN, pulse)
+        draw_glow_circle(surface, self.x, self.y, 16, color, 100)
+        cx, cy = self.x, self.y
+        pygame.draw.polygon(surface, color, [
+            (cx,       cy - 14),
+            (cx + w//2,cy),
+            (cx,       cy + 14),
+            (cx - w//2,cy),
+        ])
+        pygame.draw.polygon(surface, WHITE, [
+            (cx,       cy - 7),
+            (cx + w//4,cy),
+            (cx,       cy + 7),
+            (cx - w//4,cy),
+        ])
+
+class Portal:
+    def __init__(self, world_x):
+        self.world_x    = world_x
+        self.x          = 0
+        self.y          = PLAY_MID
+        self.active     = False
+        self.suck_timer = 0
+        self.spin       = 0
+
+    def update(self, tick):
+        self.spin = tick * 3
+
+    def rect(self):
+        return pygame.Rect(self.x - 30, self.y - 60, 60, 120)
+
+    def draw(self, surface, tick):
+        if not self.active:
+            s = pygame.Surface((60, 120), pygame.SRCALPHA)
+            s.fill((30, 0, 60, 80))
+            surface.blit(s, (self.x - 30, self.y - 60))
+            lt = f_tiny.render("?", True, (80, 60, 100))
+            surface.blit(lt, (self.x - lt.get_width()//2, self.y - lt.get_height()//2))
+            return
+
+        for i in range(6, 0, -1):
+            r_outer = int(30 * i / 6)
+            r_inner = max(4, r_outer - 4)
+            alpha   = int(200 * (1 - i / 6)) + 40
+            angle   = math.radians(self.spin + i * 30)
+            cx = self.x + int(math.cos(angle) * 4)
+            cy = self.y + int(math.sin(angle) * 4)
+            col = lerp_color(NEON_PURPLE, BLACK, i / 6)
+            s = pygame.Surface((r_outer*2, r_outer*2), pygame.SRCALPHA)
+            pygame.draw.circle(s, (*col, alpha), (r_outer, r_outer), r_outer)
+            pygame.draw.circle(s, (0, 0, 0, 255), (r_outer, r_outer), r_inner)
+            surface.blit(s, (cx - r_outer, cy - r_outer))
+
+        pygame.draw.circle(surface, BLACK, (self.x, self.y), 10)
+
+        for i in range(8):
+            sx = self.x + random.randint(-28, 28)
+            sy = self.y + random.randint(-55, 55)
+            streak_s = pygame.Surface((2, 6), pygame.SRCALPHA)
+            streak_s.fill((*NEON_PURPLE, random.randint(60, 160)))
+            surface.blit(streak_s, (sx, sy))
+
+        lbl = f_tiny.render("NEXT LEVEL ▶", True, NEON_YELLOW)
+        surface.blit(lbl, (self.x - lbl.get_width()//2, self.y - 80))
+
+class Spike:
+    def __init__(self, x, on_ground=True):
+        self.x         = x
+        self.on_ground = on_ground
+
+    def update(self, world_speed):
+        self.x -= world_speed
+
+    def rect(self):
+        y = PLAY_BOT - SPIKE_H if self.on_ground else PLAY_TOP
+        return pygame.Rect(self.x + 6, y + 6, SPIKE_W - 12, SPIKE_H - 10)
+
+    def draw(self, surface):
+        if self.on_ground:
+            draw_spike(surface, self.x, PLAY_BOT - SPIKE_H, NEON_PINK, True)
+        else:
+            draw_spike(surface, self.x, PLAY_TOP, NEON_CYAN, False)
+
+class Particle:
+    def __init__(self, x, y, color):
+        self.x    = float(x)
+        self.y    = float(y)
+        self.vx   = random.uniform(-3, 3)
+        self.vy   = random.uniform(-5, 1)
+        self.life = random.randint(20, 45)
+        self.max_life = self.life
+        self.color = color
+        self.size  = random.randint(2, 5)
+
+    def update(self):
+        self.x  += self.vx
+        self.y  += self.vy
+        self.vy += 0.2
+        self.life -= 1
+
+    def draw(self, surface):
+        if self.life <= 0:
+            return
+        a = int(255 * self.life / self.max_life)
+        s = pygame.Surface((self.size, self.size), pygame.SRCALPHA)
+        s.fill((*self.color, a))
+        surface.blit(s, (int(self.x), int(self.y)))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  LEVEL 1 DATA & STATE
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+def make_level1():
+    spike_defs = [
+        (500,  True),
+        (800,  False),
+        (1100, True),
+        (1400, False),
+        (1700, True),
+        (1900, False),
+        (2150, True),
+        (2350, False),
+        (2600, True),
+        (2800, False),
+        (2950, True),
+        (3100, False),
+        (3250, True),
+        (3400, False),
+    ]
+    gem    = Gem(GEM_FIRST_WORLD_X, PLAY_MID)
+    portal = Portal(LEVEL1_LENGTH - 200)
+    return spike_defs, gem, portal
+
+class Level1:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.scroll        = 0.0
+        self.player        = Player()
+        self.spike_defs, self.gem, self.portal = make_level1()
+        self.spawned       = set()
+        self.spikes        = []
+        self.particles     = []
+        self.score         = 0
+        self.gem_collected = False
+        self.suck_timer    = 0
+        self.transition    = False
+        self.trans_timer   = 0
+        self.dead          = False
+        self.dead_timer    = 0
+        self.paused        = False
+        self.bg_scroll     = 0.0
+
+        # ── Rock state ────────────────────────────────────────────────────────
+        self.rocks              = []          # active Rock objects
+        self.rock_spawn_index   = 0           # index into ROCK_SPAWN_WORLD_XS
+        self._last_rock_sx      = -9999       # screen-x of last spawned rock
+
+    def spawn_spikes(self):
+        screen_right_world = self.scroll + SCREEN_W + 100
+        for i, (wx, on_g) in enumerate(self.spike_defs):
+            if i not in self.spawned and wx < screen_right_world:
+                self.spikes.append(Spike(wx - self.scroll + SCREEN_W, on_g))
+                self.spawned.add(i)
+
+    def spawn_rocks(self):
+        """Spawn rocks based on pre-defined world-x schedule."""
+        while self.rock_spawn_index < len(ROCK_SPAWN_WORLD_XS):
+            wx = ROCK_SPAWN_WORLD_XS[self.rock_spawn_index]
+            # Convert world-x to screen-x for spawn check
+            screen_wx = wx - self.scroll
+            if screen_wx > SCREEN_W + 40:
+                break   # not yet in view
+            if screen_wx > -40:   # still on screen — spawn it
+                # Enforce minimum gap between rocks
+                if self.rocks:
+                    gap = self.rocks[-1].x - (SCREEN_W + 40)
+                    # always spawn since we control the schedule; gap is pre-set
+                self.rocks.append(Rock(SCREEN_W + 40))
+            self.rock_spawn_index += 1
+
+    def world_to_screen(self, wx):
+        return wx - self.scroll
+
+    def update(self, keys):
+        if self.paused or self.transition or self.dead:
+            if self.transition: self.trans_timer += 1
+            if self.dead:       self.dead_timer  += 1
+            return
+
+        world_speed = get_world_speed(self.score)
+
+        self.scroll    += world_speed
+        self.bg_scroll += world_speed * 0.3
+
+        self.spawn_spikes()
+        self.spawn_rocks()
+
+        space_held = keys[pygame.K_SPACE]
+        self.player.update(space_held=space_held)
+
+        for sp in self.spikes:
+            sp.update(world_speed)
+        self.spikes = [sp for sp in self.spikes if sp.x > -60]
+
+        # Update rocks (they move at their own slow speed)
+        for rock in self.rocks:
+            rock.update()
+        self.rocks = [r for r in self.rocks if r.x > -80]
+
+        self.gem.update()
+        self.portal.update(int(self.scroll))
+
+        for p in self.particles:
+            p.update()
+        self.particles = [p for p in self.particles if p.life > 0]
+
+        pr = self.player.rect()
+
+        for sp in self.spikes:
+            if pr.colliderect(sp.rect()):
+                self.kill_player(); return
+
+        # ── Rock collision ─────────────────────────────────────────────────
+        for rock in self.rocks:
+            if pr.colliderect(rock.rect()):
+                # Spawn debris particles on impact
+                for _ in range(18):
+                    self.particles.append(
+                        Particle(rock.x, rock.y,
+                                 random.choice([rock.base_col, NEON_ORANGE, WHITE]))
+                    )
+                self.kill_player()
+                return
+
+        # ── GEM LOGIC ────────────────────────────────────────────────────────
+        gem_sx = self.world_to_screen(self.gem.world_x)
+        self.gem.x = gem_sx
+
+        if not self.gem_collected:
+            gem_rect = pygame.Rect(gem_sx - 14, self.gem.y - 14, 28, 28)
+            if pr.colliderect(gem_rect):
+                self.gem_collected       = True
+                self.portal.active       = True
+                self.portal.world_x      = self.scroll + 900
+                self.score              += 500
+                for _ in range(30):
+                    self.particles.append(Particle(gem_sx, self.gem.y, NEON_YELLOW))
+            elif gem_sx < -60:
+                self.gem.world_x = self.scroll + GEM_RESPAWN_AHEAD
+                self.gem.x       = self.world_to_screen(self.gem.world_x)
+
+        self.portal.x = self.world_to_screen(self.portal.world_x)
+        portal_sx     = self.portal.x
+
+        if self.portal.active and self.scroll > 0:
+            portal_rect = pygame.Rect(portal_sx - 55, PLAY_TOP, 110, PLAY_BOT - PLAY_TOP)
+            if pr.colliderect(portal_rect):
+                self.suck_timer += 1
+                if self.suck_timer > 10:
+                    self.transition  = True
+                    self.trans_timer = 0
+                    for _ in range(50):
+                        self.particles.append(Particle(portal_sx, self.portal.y, NEON_PURPLE))
+            else:
+                self.suck_timer = 0
+                if portal_sx < -60:
+                    self.portal.world_x = self.scroll + 600
+
+        if self.player.y > SCREEN_H + 20 or self.player.y < -SCREEN_H:
+            self.kill_player()
+
+        self.score += 1
+
+    def kill_player(self):
+        self.dead = True
+        self.dead_timer = 0
+        self.player.alive = False
+        pygame.mixer.music.stop()
+        for _ in range(40):
+            self.particles.append(Particle(int(self.player.x)+24,
+                                           int(self.player.y)+30, NEON_PINK))
+
+    def draw(self, surface, tick):
+        if HAS_BG:
+            surface.blit(bg_dark, (0, 0))
+        else:
+            surface.fill(DARK_BG)
+
+        offset = int(self.bg_scroll) % 60
+        for gx in range(-offset, SCREEN_W, 60):
+            pygame.draw.line(surface, (20, 16, 50), (gx, 0), (gx, SCREEN_H))
+        for gy in range(0, SCREEN_H, 60):
+            pygame.draw.line(surface, (20, 16, 50), (0, gy), (SCREEN_W, gy))
+
+        portal_sx = self.portal.x
+
+        draw_formal_platform(surface, 0, 0, SCREEN_W, CEILING_Y + PLATFORM_H,
+                             CEIL_DARK, CEIL_MID, CEIL_LIGHT, CEIL_MORTAR,
+                             NEON_PURPLE, scroll_offset=self.bg_scroll, flip=True)
+
+        draw_formal_platform(surface, 0, GROUND_Y, SCREEN_W, SCREEN_H - GROUND_Y,
+                             BRICK_DARK, BRICK_MID, BRICK_LIGHT, BRICK_MORTAR,
+                             NEON_CYAN, scroll_offset=self.bg_scroll, flip=False)
+
+        if self.portal.active:
+            hole_w = 70
+            pygame.draw.rect(surface, DARK_BG,
+                             (portal_sx - hole_w//2, 0, hole_w, CEILING_Y + PLATFORM_H + 2))
+            pygame.draw.rect(surface, DARK_BG,
+                             (portal_sx - hole_w//2, GROUND_Y - 2, hole_w, SCREEN_H - GROUND_Y + 2))
+
+        for sp in self.spikes:
+            sp.draw(surface)
+
+        # ── Draw rocks ────────────────────────────────────────────────────
+        for rock in self.rocks:
+            rock.draw(surface)
+
+        # Draw gem
+        if not self.gem_collected:
+            gem_sx = self.gem.x
+            spin   = math.sin(tick * 0.08)
+            w      = max(4, int(28 * abs(spin)))
+            pulse  = (math.sin(tick * 0.1) + 1) / 2
+            color  = lerp_color(NEON_YELLOW, NEON_CYAN, pulse)
+            draw_glow_circle(surface, gem_sx, self.gem.y, 16, color, 100)
+            pygame.draw.polygon(surface, color, [
+                (gem_sx,       self.gem.y - 14),
+                (gem_sx + w//2,self.gem.y),
+                (gem_sx,       self.gem.y + 14),
+                (gem_sx - w//2,self.gem.y),
+            ])
+            pygame.draw.polygon(surface, WHITE, [
+                (gem_sx,       self.gem.y - 7),
+                (gem_sx + w//4,self.gem.y),
+                (gem_sx,       self.gem.y + 7),
+                (gem_sx - w//4,self.gem.y),
+            ])
+            lbl = f_tiny.render("◆ COLLECT", True, NEON_YELLOW)
+            surface.blit(lbl, (gem_sx - lbl.get_width()//2, self.gem.y - 28))
+
+        self.portal.draw(surface, tick)
+
+        for p in self.particles:
+            p.draw(surface)
+
+        self.player.draw(surface)
+
+        self.draw_hud(surface, tick)
+
+        surface.blit(scanline_surf, (0, 0))
+
+        if self.dead:
+            alpha = min(200, self.dead_timer * 5)
+            ov = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+            ov.fill((0, 0, 0, alpha))
+            surface.blit(ov, (0, 0))
+            if self.dead_timer > 20:
+                draw_text_cx(surface, "GAME OVER", f_title, NEON_PINK, 220)
+                draw_text_cx(surface, f"SCORE:  {self.score}", f_body, NEON_YELLOW, 330)
+                draw_text_cx(surface, "ENTER → Retry     ESC → Menu", f_small, DIM_WHITE, 390)
+
+        if self.transition:
+            alpha = min(255, self.trans_timer * 6)
+            ov = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+            ov.fill((60, 0, 120, alpha))
+            surface.blit(ov, (0, 0))
+            if self.trans_timer > 30:
+                draw_text_cx(surface, "LEVEL  COMPLETE!", f_body, NEON_YELLOW, 240)
+                draw_text_cx(surface, f"SCORE:  {self.score}", f_sub, NEON_CYAN, 280)
+                draw_text_cx(surface, "LEVELS 2 & 3  COMING SOON...", f_small, DIM_WHITE, 330)
+                draw_text_cx(surface, "ESC → Menu", f_small, NEON_PINK, 380)
+
+    def draw_hud(self, surface, tick):
+        bar = pygame.Surface((SCREEN_W, 40), pygame.SRCALPHA)
+        bar.fill((0, 0, 0, 140))
+        surface.blit(bar, (0, 0))
+
+        lvl_t = f_hud.render("LEVEL  01", True, NEON_CYAN)
+        surface.blit(lvl_t, (10, 8))
+
+        sc_t = f_hud.render(f"SCORE  {self.score:06d}", True, NEON_YELLOW)
+        surface.blit(sc_t, (SCREEN_W - sc_t.get_width() - 10, 8))
+
+        gem_x = SCREEN_W // 2 - 60
+        if self.gem_collected:
+            pygame.draw.polygon(surface, NEON_YELLOW, [
+                (gem_x+10, 2), (gem_x+18, 10), (gem_x+10, 18), (gem_x+2, 10)])
+            gt = f_tiny.render("GEM ✓", True, NEON_YELLOW)
+        else:
+            gt = f_tiny.render("GEM: collect ◆", True, DIM_WHITE)
+        surface.blit(gt, (gem_x + 22, 10))
+
+        if self.gem_collected:
+            pt = f_tiny.render("◈ PORTAL OPEN", True, NEON_PURPLE)
+        else:
+            pt = f_tiny.render("◈ PORTAL LOCKED", True, (60, 50, 80))
+        surface.blit(pt, (gem_x + 22, 24))
+
+        prog  = min(1.0, self.scroll / LEVEL1_LENGTH)
+        bar_w = 200
+        bar_x = SCREEN_W // 2 - bar_w // 2
+        bar_y = SCREEN_H - 18
+        pygame.draw.rect(surface, (30, 30, 60), (bar_x, bar_y, bar_w, 8))
+        fill_c = lerp_color(NEON_CYAN, NEON_PINK, prog)
+        pygame.draw.rect(surface, fill_c, (bar_x, bar_y, int(bar_w * prog), 8))
+        pygame.draw.rect(surface, WHITE, (bar_x, bar_y, bar_w, 8), 1)
+        prog_t = f_tiny.render(f"{int(prog*100)}%", True, WHITE)
+        surface.blit(prog_t, (bar_x + bar_w + 4, bar_y - 1))
+
+        hint = f_tiny.render("SPACE = Hold/Tap to Flip Gravity", True, (80, 80, 100))
+        surface.blit(hint, (8, SCREEN_H - 18))
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  STATE MACHINE
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ST_START   = "start"
+ST_GUIDE   = "guide"
+ST_LEVEL1  = "level1"
+
+state      = ST_START
+tick       = 0
+level1     = None
+
+def start_level1():
+    global level1
+    level1 = Level1()
+    try:
+        pygame.mixer.music.load("gflp.mp3")
+        pygame.mixer.music.set_volume(0.55)
+        pygame.mixer.music.play(-1)
+    except Exception as e:
+        print(f"[Music] Could not restart gflp.mp3: {e}")
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  MAIN LOOP
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+running = True
+while running:
+    clock.tick(FPS)
+    tick += 1
+    keys = pygame.key.get_pressed()
+
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+
+        if event.type == pygame.KEYDOWN:
+
+            if state == ST_START:
+                if event.key == pygame.K_RETURN:
+                    state = ST_GUIDE
+                elif event.key == pygame.K_ESCAPE:
+                    running = False
+
+            elif state == ST_GUIDE:
+                if event.key == pygame.K_RETURN:
+                    start_level1()
+                    state = ST_LEVEL1
+                elif event.key == pygame.K_ESCAPE:
+                    state = ST_START
+
+            elif state == ST_LEVEL1:
+                if level1.dead:
+                    if event.key == pygame.K_RETURN:
+                        start_level1()
+                    elif event.key == pygame.K_ESCAPE:
+                        state = ST_START
+                elif level1.transition:
+                    if event.key == pygame.K_ESCAPE:
+                        state = ST_START
+                elif level1.paused:
+                    if event.key == pygame.K_ESCAPE:
+                        level1.paused = False
+                        pygame.mixer.music.unpause()
+                    elif event.key == pygame.K_q:
+                        state = ST_START
+                else:
+                    if event.key == pygame.K_SPACE:
+                        level1.player.flip()
+                    elif event.key == pygame.K_ESCAPE:
+                        level1.paused = True
+                        pygame.mixer.music.pause()
+
+    # ── Background (all states) ───────────────────────────────────────────────
+    if state in (ST_START, ST_GUIDE):
+        if HAS_BG:
+            screen.blit(bg_raw, (0, 0))
+        else:
+            screen.fill(DARK_BG)
+            for gx in range(0, SCREEN_W, 50):
+                pygame.draw.line(screen, (18,14,40),(gx,0),(gx,SCREEN_H))
+            for gy in range(0, SCREEN_H, 50):
+                pygame.draw.line(screen, (18,14,40),(0,gy),(SCREEN_W,gy))
+
+    # ── Start screen ──────────────────────────────────────────────────────────
+    if state == ST_START:
+        for layer in menu_layers:
+            layer.update(); layer.draw(screen)
+        draw_neon_lines(screen, tick)
+        draw_menu_platform(screen, MENU_CEILING_Y, NEON_PURPLE, tick)
+        draw_menu_platform(screen, MENU_GROUND_Y,  NEON_CYAN,   tick)
+        draw_spike_row(screen, MENU_CEILING_Y + MENU_PLATFORM_H, False, tick)
+        draw_spike_row(screen, MENU_GROUND_Y - SPIKE_H,          True,  tick)
+        for orb in menu_orbs:
+            orb.draw(screen, tick)
+        menu_char_ground.update();  menu_char_ground.draw(screen,  tick)
+        menu_char_ceiling.update(); menu_char_ceiling.draw(screen, tick)
+        draw_lightning(screen, tick)
+        draw_menu_title(screen, tick)
+
+        lvl = f_tiny.render("LEVEL  01", True, NEON_CYAN)
+        screen.blit(lvl, (10,6))
+        sc  = f_tiny.render("SCORE  000000", True, NEON_YELLOW)
+        screen.blit(sc, (SCREEN_W - sc.get_width()-10, 6))
+
+        if (tick//35)%2==0:
+            t2 = (math.sin(tick*0.06)+1)/2
+            pc = lerp_color(NEON_YELLOW, NEON_PINK, t2)
+            pe = f_sub.render("▶  PRESS  ENTER  TO  START  ◀", True, pc)
+            gb = pygame.Surface((pe.get_width()+24, pe.get_height()+10), pygame.SRCALPHA)
+            gb.fill((*pc, 30))
+            screen.blit(gb, (SCREEN_W//2-gb.get_width()//2, 500))
+            screen.blit(pe, (SCREEN_W//2-pe.get_width()//2, 503))
+        esc_t = f_tiny.render("ESC  →  Quit", True, (90,90,120))
+        screen.blit(esc_t, (SCREEN_W//2 - esc_t.get_width()//2, 542))
+        draw_corner_deco(screen, tick)
+        screen.blit(scanline_surf, (0,0))
+
+    # ── Guide screen ──────────────────────────────────────────────────────────
+    elif state == ST_GUIDE:
+        draw_guide(screen, tick)
+        screen.blit(scanline_surf, (0,0))
+
+    # ── Level 1 ───────────────────────────────────────────────────────────────
+    elif state == ST_LEVEL1:
+        level1.update(keys)
+        level1.draw(screen, tick)
+
+        if level1.paused:
+            ov = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
+            ov.fill((0,0,0,170)); screen.blit(ov,(0,0))
+            draw_panel(screen, 200, 180, 400, 200)
+            draw_text_cx(screen, "PAUSED",           f_body,  NEON_CYAN,   210)
+            draw_text_cx(screen, "ESC  →  Resume",   f_small, NEON_YELLOW, 270)
+            draw_text_cx(screen, "Q    →  Main Menu",f_small, DIM_WHITE,   310)
+
+    pygame.display.flip()
+
+pygame.quit()
+sys.exit()
